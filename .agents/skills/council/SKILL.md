@@ -8,6 +8,9 @@ description: >-
 
 # Impartial Adversarial Council Protocol (`/council`)
 
+0. **Orchestrator Mode Alignment (`Orchestrator (Carbon)` / `Orchestrator (Argon)`):**
+   - When invoked during an Antigravity Orchestrator planning turn or execution turn, skip redundant meta-planning rounds and dispatch the parallel seat subagents directly against the active case brief.
+
 1. **Seat Selection:**
    - `/council` (default): All 7 seats (`council-intj`, `council-intp`, `council-entj`, `council-enfj`, `council-istj`, `council-isfp` at `1.0x` + `council-entp` at `0.5x`).
    - `/council rational`: `council-intj`, `council-intp`, `council-entj`, `council-entp` (`0.5x`).
@@ -19,9 +22,9 @@ description: >-
    - If Vault facts are needed, Claire runs one `get_source_content` read herself.
    - Strip all personal names, cognitive typology labels, and workspace lore. State the factual constraints and proposal neutrally as an anonymous citizen's scenario.
 
-3. **Clean-Room Registration & Parallel Dispatch:**
+3. **Clean-Room Registration & Parallel Dispatch (`Model: "pro"` Ceiling; Operator-Gated Inheritance):**
    - Register needed seats once per session via `define_subagent` (`EnableMCPTools: false`, `EnableWriteTools: false`, `EnableSubagentTools: false`).
-   - Dispatch all selected seats in parallel via `invoke_subagent` (`Workspace: "inherit"`, `Model: "inherit"`, `Prompt: <Anonymized Case Brief>`).
+   - Dispatch all selected seats in parallel via `invoke_subagent` (`Workspace: "inherit"`, `Model: "pro"`, `Prompt: <Anonymized Case Brief>`). Because `Model: "inherit"` clones the active Parent UI model (including Gemini 4 Carbon or Orchestrator (Carbon) planning turns) across all spawned seats, `core_hooks.py` blocks `Model: "inherit"` unless the human operator's current prompt (`lastUserInput`) explicitly includes `--deep`, `[DEEP_COUNCIL]`, or `[CARBON_INHERIT]` and the subagent prompt carries `[DEEP_COUNCIL]`.
 
 4. **Weighted Synthesis & Cross-Examination:**
    - Weigh the 6 primary seats at `1.0x` and `council-entp` (mandatory Devil's Advocate dissent) at `0.5x` (elevate `council-entp` only if it catches a concrete flaw missed by the `1.0x` seats).

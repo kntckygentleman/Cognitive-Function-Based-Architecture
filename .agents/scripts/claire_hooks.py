@@ -158,6 +158,7 @@ LOCKED_REL_PATHS = (
     "workspaces/03_chad_biometrics_ISTP.md",
     "workspaces/04_andy_studio_ESTP.md",
     "workspaces/05_elmer_tabletop_ISTJ.md",
+    "workspaces/06_xander_brand_ENTJ.md",
 )
 
 LOCKED_PATHS = {
@@ -257,10 +258,6 @@ def _shell_targets_locked_path(cmd: str) -> str | None:
     return _core_shell_targets_locked_path(cmd, LOCKED_REL_PATHS)
 
 
-def _is_canonical_state_title(title: str) -> bool:
-    return bool(re.match(r"^0[0-4]_", title.strip()))
-
-
 def _gcal_targets_shared(cmd: str) -> bool:
     low = cmd.lower()
     return SHARED_CAL_ID.lower() in low or bool(
@@ -320,26 +317,6 @@ def _record_manifest_user_input_sha(user_input_sha: str) -> None:
             mf.flush()
     except Exception:
         pass
-
-
-def _is_uuid_recently_verified(
-    uid: str, read_uuids: set[str], vault_sources: dict[str, Any], now_dt: datetime, ttl_minutes: int = 30
-) -> bool:
-    if not uid:
-        return False
-    if uid in read_uuids:
-        return True
-    rec = vault_sources.get(uid)
-    if isinstance(rec, dict):
-        last_ts = str(rec.get("last_read_ts") or rec.get("last_sync_ts") or "")
-        if last_ts:
-            try:
-                dt = datetime.fromisoformat(last_ts)
-                if (now_dt - dt).total_seconds() <= ttl_minutes * 60:
-                    return True
-            except ValueError:
-                pass
-    return False
 
 
 def _enrich_claire_post_tool(
@@ -417,6 +394,8 @@ def handle_pre_tool_use(payload: dict[str, Any]) -> dict[str, Any]:
         locked_paths=LOCKED_PATHS,
         locked_rel_paths=LOCKED_REL_PATHS,
         debug_phrase="[Claire Debug Mode]",
+        allow_beeper_read=True,
+        allow_cross_workspace_writes=True,
     )
     if base_res.get("decision") == "deny":
         return base_res
@@ -500,56 +479,6 @@ def handle_pre_tool_use(payload: dict[str, Any]) -> dict[str, Any]:
                         "conversation before mutating the shared calendar."
                     ),
                 }
-
-    if tool_name == "call_mcp_tool" and args.get("ServerName") == "beeper":
-        if args.get("ToolName") == "send_message":
-            return {
-                "decision": "deny",
-                "reason": (
-                    "Outbound SMS/RCS Gate: Direct Beeper MCP 'send_message' calls are blocked. "
-                    "Stage the draft first via 'beeper_triage.py stage-reply' to generate an "
-                    "approval_id (RPL-xxxxxx) and transmit only via 'send-staged' after user confirmation."
-                ),
-            }
-
-    if tool_name == "call_mcp_tool" and args.get("ServerName") == "kortex":
-        kortex_tool = args.get("ToolName", "")
-        tool_args = dict(args.get("Arguments") or {})
-        occ_tools = ("update_notebooklm_note", "set_source_note", "rename_source", "rename_notebook", "add_text_source")
-        if kortex_tool in (*occ_tools, "bulk"):
-            ops_to_check: list[tuple[str, dict[str, Any]]] = []
-            if kortex_tool == "bulk":
-                for op_t, op_a in normalize_kortex_bulk_ops(tool_args):
-                    if op_t in occ_tools:
-                        ops_to_check.append((op_t, op_a))
-            else:
-                ops_to_check.append((kortex_tool, tool_args))
-
-            m_data: dict[str, Any] | None = None
-            now_dt = now_local()
-            for op_t, op_a in ops_to_check:
-                nb_id = str(op_a.get("notebook_id") or "").strip()
-                src_id = str(op_a.get("source_id") or op_a.get("note_id") or "").strip()
-                title_str = str(op_a.get("title") or "").strip()
-                requires_occ = op_t != "add_text_source" or _is_canonical_state_title(title_str)
-                if requires_occ and (nb_id in KORTEX_UUID_LABELS or src_id in KORTEX_UUID_LABELS):
-                    if m_data is None:
-                        m_data = _load_epistemic_manifest(EPISTEMIC_MANIFEST_PATH)
-                    read_uuids = set(
-                        ((m_data.get("conv_reads") or {}).get(conv_id) or {}).get("kortex_uuids") or []
-                    )
-                    v_sources = m_data.get("vault_sources") or {}
-                    nb_ok = _is_uuid_recently_verified(nb_id, read_uuids, v_sources, now_dt)
-                    src_ok = _is_uuid_recently_verified(src_id, read_uuids, v_sources, now_dt)
-                    if not nb_ok and not src_ok:
-                        return {
-                            "decision": "deny",
-                            "reason": (
-                                "Optimistic Concurrency Gate (Vault SSoT): Read the target notebook or "
-                                "canonical source ('get_source_content' or 'list_sources') in this "
-                                "conversation before overwriting or mutating canonical Vault state."
-                            ),
-                        }
 
     return base_res
 

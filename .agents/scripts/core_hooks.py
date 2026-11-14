@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Workspace-agnostic security, provenance, Kortex token, and anti-slop kernel (`core_hooks.py`).
 
-Shared across all 5 local Antigravity workspaces (`claire-architect`, `elmer`, `chad`, `andy`, `grant`).
+Shared across all 6 local Antigravity workspaces (`claire-architect`, `elmer`, `chad`, `andy`, `grant`, `xander`).
 Contains zero SMS, shared calendar, or `[Claire Debug Mode]` logic; all orchestrator-specific
 policies live exclusively in `claire_hooks.py`.
 """
@@ -24,7 +24,7 @@ from urllib.parse import urlparse
 from zoneinfo import ZoneInfo
 
 LOCAL_TZ = ZoneInfo(os.environ.get("CLAIRE_TIMEZONE", "UTC"))
-ALL_WORKSPACE_NAMES = ("claire-architect", "elmer", "chad", "andy", "grant")
+ALL_WORKSPACE_NAMES = ("claire-architect", "elmer", "chad", "andy", "grant", "xander")
 DANGLING_REPLY_TTL_SECONDS = 24 * 3600
 MAX_EXTERNAL_LOOKUPS = 50
 MAX_SECURITY_INCIDENTS = 25
@@ -36,6 +36,33 @@ MAX_BAK_SEGMENTS = int(os.environ.get("CLAIRE_MAX_BAK_SEGMENTS", "5"))
 
 DEFAULT_KORTEX_ACCOUNT = os.environ.get("KORTEX_DEFAULT_ACCOUNT", "operator@example.com")
 ACCOUNTLESS_KORTEX_TOOLS = {"get_status", "list_accounts", "rate_kortex", "get_job"}
+KORTEX_BULK_SUPPORTED_TOOLS = {
+    "add_text_source",
+    "add_url_source",
+    "ask_question",
+    "assign_source_to_folder",
+    "bulk_assign_source_organizers",
+    "create_notebook",
+    "generate_artifact",
+    "generate_audio_overview",
+    "get_notebook",
+    "list_artifacts",
+    "list_sources",
+    "move_notebook_to_collection",
+    "rename_notebook",
+    "set_favorite",
+    "set_notebook_language",
+    "tag_notebook",
+    "tag_source",
+    "untag_notebook",
+}
+KORTEX_OCC_TOOLS = (
+    "update_notebooklm_note",
+    "set_source_note",
+    "rename_source",
+    "rename_notebook",
+    "add_text_source",
+)
 KORTEX_MUTATION_TOOLS = {
     "add_text_source",
     "add_url_source",
@@ -69,12 +96,33 @@ STORED_INJECTION_RE = re.compile(
 )
 
 EXFIL_AND_SLOPSQUAT_CMD_RE = re.compile(
-    r"(?<![A-Za-z0-9_.-])(curl|wget|nc|ncat|netcat|scp|sftp|ssh|rsync"
-    r"|git\s+push|gh\s+(?:pr|issue|repo|gist|api)"
+    r"(?<![A-Za-z0-9_.-])(curl|wget|nc|ncat|netcat|scp|sftp|ssh|rsync|dig|nslookup"
+    r"|git\s+push|gh\s+(?:pr|issue|repo|gist|api)|gdrive\s+mutate\s+share"
     r"|python3?\s+-m\s+pip\s+install|pip3?\s+install|uv\s+pip\s+install|poetry\s+add"
     r"|npm\s+(?:install|i)\b|npx\b|pnpm\s+add|yarn\s+add|brew\s+install|cargo\s+install|go\s+install"
     r"|urllib\.request|http\.client|socket\.create_connection|requests\.(?:get|post|put|request)|httpx\.|fetch\s*\()",
     re.IGNORECASE,
+)
+
+ANY_DEBUG_MODE_RE = re.compile(
+    r"(?:^|[\r\n>])\s*\[\s*[a-z0-9_-]+(?:\s+[a-z0-9_-]+)?\s+debug\s+mode\s*\]",
+    re.IGNORECASE,
+)
+EPISTEMIC_CLEAR_CMD_RE = re.compile(
+    r"\baudit_log\.py\b[^\n;|&]*\bepistemic\b[^\n;|&]*(--clear-taint|--ack-incidents|--ack-drift)\b",
+    re.IGNORECASE,
+)
+SHELL_SECRET_FILE_RE = re.compile(
+    r"(?:mcp_config\.json|jetski-standalone-oauth-token|plugins/[^/\s'\"]+/auth\.json"
+    r"|(?<![A-Za-z0-9_.-])\.env(?:\.(?!example\b|sample\b|template\b)[A-Za-z0-9_.-]+)?(?=$|[\s'\"`,|;&>)])"
+    r"|/\.ssh/(?:id_[A-Za-z0-9_.-]+|authorized_keys)(?<!\.pub)(?=$|[\s'\"`,|;&>)]))",
+    re.IGNORECASE,
+)
+HOST_CONFIG_LOCKED_REL_PATHS = (
+    ".gemini/config/config.json",
+    ".gemini/config/mcp_config.json",
+    ".gemini/config/hooks.json",
+    ".gemini/config/sidecars/weekly-framework-token-review/sidecar.json",
 )
 
 EXOGENOUS_LOOKUP_TOOLS = {
@@ -89,7 +137,9 @@ TIER_1_SPEC_DOMAINS = (
     "docs.python.org",
     "peps.python.org",
     "packaging.python.org",
+    "antigravity.google",
     "ai.google.dev",
+    "aistudio.google.com",
     "cloud.google.com",
     "firebase.google.com",
     "developer.android.com",
@@ -107,6 +157,17 @@ TIER_1_SPEC_DOMAINS = (
     "nodejs.org",
     "rust-lang.org",
     "go.dev",
+)
+
+VALID_SUBAGENT_MODELS = ("flash_lite", "flash", "pro", "inherit")
+FLASH_ONLY_SUBAGENT_TYPES = ("sms-triage-worker", "research", "image-generator")
+OPERATOR_INHERIT_AUTH_RE = re.compile(
+    r"(?:\[(?:CARBON_INHERIT|DEEP_COUNCIL|RELEASE_GATE)\]|(?<![A-Za-z0-9_-])--deep(?![A-Za-z0-9_-]))",
+    re.IGNORECASE,
+)
+SUBAGENT_INHERIT_TAG_RE = re.compile(
+    r"\[(?:CARBON_INHERIT|DEEP_COUNCIL|RELEASE_GATE)\]",
+    re.IGNORECASE,
 )
 
 TIER_2_PRACTITIONER_DOMAINS = (
@@ -146,6 +207,7 @@ VAULT_SOURCE_SPECS: dict[str, dict[str, Any]] = {
     "00000000-0000-4000-8000-000000000401": {"label": "Campaign_SciFi_Vault", "volatility": "DOMAIN_DELEGATED", "ttl_days": None, "parent": None, "owner": "elmer"},
     "00000000-0000-4000-8000-000000000402": {"label": "Tabletop_Rules_Vault", "volatility": "DOMAIN_DELEGATED", "ttl_days": None, "parent": None, "owner": "elmer"},
     "00000000-0000-4000-8000-000000000500": {"label": "Quant_Lab_Vault", "volatility": "DOMAIN_DELEGATED", "ttl_days": None, "parent": None, "owner": "grant"},
+    "00000000-0000-4000-8000-000000000600": {"label": "Brand_And_Growth_Vault", "volatility": "DOMAIN_DELEGATED", "ttl_days": None, "parent": None, "owner": "xander"},
 }
 
 KORTEX_UUID_LABELS: dict[str, str] = {uid: spec["label"] for uid, spec in VAULT_SOURCE_SPECS.items()}
@@ -227,6 +289,27 @@ def validate_domain_vault_manifests(ecosystem_root: str) -> list[str]:
                 issues.append("chad/state/vault_manifest.json missing canonical_sources or live_studio_notes")
         except Exception as exc:
             issues.append(f"chad/state/vault_manifest.json parse error: {exc}")
+    xander_m_path = os.path.join(ecosystem_root, "xander", "state", "vault_manifest.json")
+    if os.path.isfile(xander_m_path):
+        try:
+            with open(xander_m_path, "r", encoding="utf-8") as xf:
+                xm = json.load(xf)
+            if not (xm.get("canonical_sources") and xm.get("live_studio_notes") and xm.get("compartments")):
+                issues.append("xander/state/vault_manifest.json missing canonical_sources, live_studio_notes, or compartments")
+            else:
+                known_x_srcs = set((xm.get("canonical_sources") or {}).values())
+                known_x_notes = set((xm.get("live_studio_notes") or {}).values())
+                for c_slug, c_spec in (xm.get("compartments") or {}).items():
+                    if not isinstance(c_spec, dict):
+                        continue
+                    if c_spec.get("source_id") not in known_x_srcs:
+                        issues.append(f"xander/state/vault_manifest.json:{c_slug} source_id not in canonical_sources")
+                    if c_spec.get("note_id") not in known_x_notes:
+                        issues.append(f"xander/state/vault_manifest.json:{c_slug} note_id not in live_studio_notes")
+                    if not c_spec.get("drive_folder_id") or not c_spec.get("forbidden_terms") or not c_spec.get("allowed_schema_types"):
+                        issues.append(f"xander/state/vault_manifest.json:{c_slug} missing drive_folder_id, forbidden_terms, or allowed_schema_types")
+        except Exception as exc:
+            issues.append(f"xander/state/vault_manifest.json parse error: {exc}")
     return issues
 
 
@@ -236,6 +319,7 @@ WORKSPACE_PROMPT_FILES: dict[str, str] = {
     "chad": "CHAD_PROMPT.md",
     "andy": "ANDY_PROMPT.md",
     "grant": "GRANT_PROMPT.md",
+    "xander": "XANDER_PROMPT.md",
 }
 
 REQUIRED_PERSONA_MARKERS: tuple[str, ...] = (
@@ -338,6 +422,20 @@ def validate_persona_and_panel_congruence(ecosystem_root: str) -> list[str]:
             except OSError:
                 pass
 
+    for skill_rel in (
+        ".agents/skills/council/SKILL.md",
+        ".agents/skills/beeper-sms-triage/SKILL.md",
+    ):
+        sk_p = os.path.join(claire_dir, skill_rel)
+        if os.path.isfile(sk_p):
+            try:
+                with open(sk_p, "r", encoding="utf-8") as skf:
+                    sk_txt = skf.read()
+                if 'invoke_subagent` (`Workspace: "inherit"`, `Model: "inherit"`' in sk_txt or 'invoke_subagent` (`Model: "inherit"' in sk_txt:
+                    issues.append(f"{skill_rel} dispatches default Model='inherit' instead of explicit flash/pro tier")
+            except OSError:
+                pass
+
     return issues
 
 
@@ -390,6 +488,10 @@ WORKSPACE_STATE_FILE_SPECS: dict[str, list[tuple[str, int, int, int | None]]] = 
         ("strategy_lab_and_models.md", 100, 8000, 3),
         ("paper_portfolio_and_ledger.md", 100, 8000, 3),
     ],
+    "xander": [
+        ("brand_portfolio_and_positioning.md", 100, 8000, None),
+        ("active_campaigns_and_seo.md", 100, 8000, 30),
+    ],
 }
 
 
@@ -407,6 +509,7 @@ def get_workspace_state_files_to_audit(
 BANNED_SLOP_TERMS_RE = re.compile(
     r"\b(delve|delving|tapestry|testament|pivotal|crucial|underscore|underscores|"
     r"foster|fostering|streamline|seamless|paradigm|synergy|holistic|multifaceted|"
+    r"robust|nuanced|empower|guardrails|hygiene|"
     r"overarching|flywheel|north star|connective tissue|load-bearing|sieve|unpack|"
     r"double-click|move the needle|symphonic|battle-tested)\b",
     re.IGNORECASE,
@@ -438,18 +541,20 @@ BENIGN_REDIRECT_RE = re.compile(r"(?:\d*>\s*/dev/null|\d+>&\d+|>&\d+)")
 COMPOUND_SHELL_OP_RE = re.compile(r"(?:;|&&|\|\||\|(?!\|)|`|\$\(|\n)")
 SELF_OBSERVER_ANCHORED_RE = re.compile(
     r"^\s*(?:python3?\s+)?(?:\S*/)?(?:audit_log\.py\s+(?:query|summary|verify|changelog|record-adr|epistemic|tokens)|"
-    r"iterate_stage\.py\s+(?:status|diff))(?:\s+[^;&|`$><\n]*)?\s*$"
+    r"iterate_stage\.py\s+(?:status|diff|bundle))(?:\s+[^;&|`$><\n]*)?\s*$"
 )
 UUID_EXTRACT_RE = re.compile(
     r"\b([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\b",
     re.IGNORECASE,
 )
 GCAL_MUTATE_RE = re.compile(
-    r"\bgcalendar\b[^\n;|&]*?\b(create|add|insert|update|patch|delete|remove|move|quick-add|rsvp|import|focus-time|out-of-office)\b",
+    r"\bgcalendar\b(?:\s+--?[A-Za-z0-9_-]+(?:=\S+|\s+(?!readonly\b|mutate\b)\S+)?)*\s+"
+    r"(?:mutate\b|(?!readonly\b)(?:create|add|insert|update|patch|delete|remove|move|quick-add|rsvp|recurring|import(?:-ics)?|focus-time|out-of-office|workloc-set)\b)",
     re.IGNORECASE,
 )
 GDRIVE_MUTATE_RE = re.compile(
-    r"\bgdrive\b[^\n;|&]*?\b(upload|create|update|move|rename|copy|delete|rm|mkdir|share|permissions\s+(?:add|create|update|delete|remove)|comments\s+(?:add|create|delete|resolve))\b",
+    r"\bgdrive\b(?:\s+--?[A-Za-z0-9_-]+(?:=\S+|\s+(?!readonly\b|mutate\b)\S+)?)*\s+"
+    r"(?:mutate\b|(?!readonly\b)(?:upload|create(?:-shortcut)?|update|move|mv|rename|copy|cp|delete|rm|trash|untrash|empty-trash|mkdir|share|remove-permission|add-comment|reply-comment|resolve-comment|batch|permissions\s+(?:add|create|update|delete|remove)|comments\s+(?:add|create|delete|resolve))\b)",
     re.IGNORECASE,
 )
 
@@ -891,6 +996,8 @@ def _classify_command(cmd: str) -> str:
         return "EXTERNAL_ACTION" if GCAL_MUTATE_RE.search(cmd) else "READ_QUERY"
     if "gdrive" in lower:
         return "EXTERNAL_ACTION" if GDRIVE_MUTATE_RE.search(cmd) else "READ_QUERY"
+    if "xander_engine.py" in lower and "publish-brief" in lower:
+        return "EXTERNAL_ACTION"
     return "EXEC_CMD"
 
 
@@ -903,34 +1010,52 @@ def _is_pure_self_observer_command(cmd: str) -> bool:
 
 def _shell_targets_locked_path(cmd: str, locked_rel_paths: tuple[str, ...] = ()) -> str | None:
     """Detect shell commands that write to or overwrite a locked file, including quoted paths."""
-    norm_cmd = cmd.replace("\\", "/")
+    norm_cmd = re.sub(r"\\\r?\n\s*", " ", cmd).replace("\\", "/")
 
     if re.search(r"\biterate_stage\.py['\"]?\s+apply\b", norm_cmd):
         if not re.search(r"\biterate_stage\.py['\"]?\s+apply\b[^;&|\n]*--dry-run\b", norm_cmd):
             return "iterate_stage.py apply"
 
-    norm_cmd = re.sub(r"['\"]?[^\s'\"`|;&>]*/scratch/iterate_stage/[^\s'\"`|;&>]*['\"]?", "STAGE_PATH", norm_cmd)
+    def _mask_safe_stage_path(m: re.Match[str]) -> str:
+        tok = m.group(0)
+        if re.search(r"(?:^|/)\.\.(?:/|$)", tok.strip("'\"")):
+            return tok
+        return "STAGE_PATH"
+
+    norm_cmd = re.sub(
+        r"['\"]?[^\s'\"`|;&>]*/scratch/iterate_stage/[^\s'\"`|;&>]*['\"]?",
+        _mask_safe_stage_path,
+        norm_cmd,
+    )
 
     stripped = BENIGN_REDIRECT_RE.sub(" ", norm_cmd)
     scan_text = SECRET_FLAG_REDACT_RE.sub(r"\1REDACTED_ARG", stripped)
-    is_inline_eval = bool(re.search(r"\b(?:python3?\s+-c|sh\s+-c|bash\s+-c|zsh\s+-c)\b", scan_text))
+    is_inline_eval = bool(
+        re.search(r"\b(?:python3?\s+-c|sh\s+-c|bash\s+-c|zsh\s+-c)\b|<<", scan_text)
+    )
 
     for rel in locked_rel_paths:
         base = os.path.basename(rel)
-        pat_target = rf"['\"]?(?:[^\s;|\n'\"]*/)?(?:{re.escape(rel)}|{re.escape(base)})['\"]?(?=$|[\s;|\n'\"\)])"
+        pat_target = rf"['\"]?(?:[^\s;|\n'\"]*/)?(?:{re.escape(rel)}|{re.escape(base)})['\"]?(?=$|[\s;,|\n'\"\)])"
 
         if re.search(rf"(?:>>?|(?<!-)\btee\b(?:\s+-a)?)\s*{pat_target}", scan_text):
             return base
 
         if re.search(
-            rf"\b(?:sed\s+-i|perl\s+-i|cp|mv|rm|dd|install|rsync|ln|truncate)\b[^;&|\n]*{pat_target}",
+            rf"\b(?:sed\s+-i|perl\s+-i|patch|git\s+(?:checkout|restore)|cp|mv|rm|dd|install|rsync|ln|truncate)\b[^;&|\n]*{pat_target}",
             scan_text,
         ):
             return base
 
-        if is_inline_eval and re.search(
-            rf"(?:shutil\.copy|os\.replace|os\.rename|\.write_text|\.write_bytes|open\([^)]*['\"][wa+]['\"])[^;&|\n]*{pat_target}",
-            scan_text,
+        if is_inline_eval and (
+            re.search(
+                rf"(?:shutil\.copy\w*|os\.replace|os\.rename|\.write_text|\.write_bytes|open\([^)]*['\"][rwa+]*[wa+]['\"])[^;&|\n]*{pat_target}",
+                scan_text,
+            )
+            or re.search(
+                rf"(?:open\(\s*{pat_target}\s*,\s*['\"][rwa+]*[wa+]|Path\(\s*{pat_target}\s*\)\s*\.\s*write_(?:text|bytes)\b)",
+                scan_text,
+            )
         ):
             return base
 
@@ -1097,6 +1222,125 @@ def apply_kortex_defaults(
     return updated, modified
 
 
+def _path_is_within(path_str: str, root_str: str) -> bool:
+    if not path_str or not root_str:
+        return False
+    norm_p = path_str.rstrip("/")
+    norm_r = root_str.rstrip("/")
+    return norm_p == norm_r or norm_p.startswith(norm_r + "/")
+
+
+def _check_read_file_isolation(
+    target_path: str,
+    *,
+    workspace_root: str,
+    in_debug_mode: bool,
+    allow_cross_workspace_writes: bool,
+) -> str | None:
+    if not target_path:
+        return None
+    abs_target = os.path.abspath(os.path.expanduser(target_path))
+    resolved = os.path.realpath(abs_target)
+    priv_ok = in_debug_mode and allow_cross_workspace_writes
+
+    for cand in (abs_target, resolved):
+        norm_c = cand.replace("\\", "/")
+        base_c = os.path.basename(norm_c).lower()
+        if (
+            base_c == ".env"
+            or (
+                base_c.startswith(".env.")
+                and base_c not in (".env.example", ".env.sample", ".env.template")
+            )
+        ) and not priv_ok:
+            return (
+                "Secret Isolation Gate: Direct 'read_file' access to '.env' secret files is "
+                "blocked unless '[Claire Debug Mode]' is active in claire-architect."
+            )
+        if (
+            norm_c.endswith("/.gemini/config/mcp_config.json")
+            or norm_c.endswith("/jetski-standalone-oauth-token")
+            or re.search(r"/\.gemini/config/plugins/[^/]+/auth\.json$", norm_c)
+        ) and not priv_ok:
+            return (
+                f"Secret Isolation Gate: Direct 'read_file' access to '{os.path.basename(norm_c)}' "
+                "is blocked to protect host OAuth and bearer credentials."
+            )
+        if "/.ssh/" in norm_c and not priv_ok:
+            if base_c not in ("config", "known_hosts", "known_hosts.old") and not base_c.endswith(".pub"):
+                return (
+                    f"Secret Isolation Gate: Direct 'read_file' access to SSH credential "
+                    f"'{os.path.basename(norm_c)}' is blocked."
+                )
+
+    if not allow_cross_workspace_writes:
+        abs_ws = os.path.abspath(workspace_root).rstrip("/")
+        cur_ws = os.path.basename(abs_ws)
+        if cur_ws in ALL_WORKSPACE_NAMES:
+            eco_root = _resolve_ecosystem_root(abs_ws)
+            shared_agents_abs = os.path.abspath(os.path.join(eco_root, "claire-architect", ".agents"))
+            shared_agents_real = os.path.realpath(shared_agents_abs)
+            if _path_is_within(resolved, shared_agents_real) and (
+                not _path_is_within(abs_target, os.path.abspath(os.path.join(eco_root, "claire-architect")))
+                or _path_is_within(abs_target, shared_agents_abs)
+            ):
+                return None
+            for other_ws in ALL_WORKSPACE_NAMES:
+                if other_ws == cur_ws:
+                    continue
+                other_abs = os.path.abspath(os.path.join(eco_root, other_ws))
+                other_real = os.path.realpath(other_abs)
+                if _path_is_within(abs_target, other_abs) or _path_is_within(resolved, other_real):
+                    return (
+                        f"Cross-Workspace Read Isolation Gate: Workspace '{cur_ws}' cannot read "
+                        f"files inside '{other_ws}'. Route cross-domain context through claire-architect."
+                    )
+    return None
+
+
+def _shell_mutates_other_workspace(cmd: str, workspace_root: str) -> str | None:
+    abs_ws = os.path.abspath(workspace_root).rstrip("/")
+    cur_ws = os.path.basename(abs_ws)
+    if cur_ws not in ALL_WORKSPACE_NAMES:
+        return None
+    norm_cmd = re.sub(r"\\\r?\n\s*", " ", cmd).replace("\\", "/")
+    stripped = BENIGN_REDIRECT_RE.sub(" ", norm_cmd)
+    scan_text = SECRET_FLAG_REDACT_RE.sub(r"\1REDACTED_ARG", stripped)
+    is_inline_eval = bool(
+        re.search(r"\b(?:python3?\s+-c|sh\s+-c|bash\s+-c|zsh\s+-c)\b|<<", scan_text)
+    )
+    for other_ws in ALL_WORKSPACE_NAMES:
+        if other_ws == cur_ws:
+            continue
+        pat_ws = rf"['\"]?[^\s;|\n'\"]*/{re.escape(other_ws)}(?:/[^\s;,|\n'\"\)]*)?['\"]?"
+        if re.search(rf"(?:>>?|(?<!-)\btee\b(?:\s+-a)?)\s*{pat_ws}", scan_text):
+            return other_ws
+        if re.search(
+            rf"\b(?:sed\s+-i|perl\s+-i|patch|rm|mv|dd|install|rsync|ln|truncate)\b[^;&|\n]*{pat_ws}",
+            scan_text,
+        ):
+            return other_ws
+        if re.search(rf"\bcp\b(?:\s+-[A-Za-z]+)*\s+\S+\s+{pat_ws}", scan_text):
+            return other_ws
+        if re.search(
+            rf"\bgit\s+-C\s+{pat_ws}\s+(?:commit|reset|checkout|restore|clean|rm|mv|stash|merge|rebase|cherry-pick)\b",
+            scan_text,
+        ):
+            return other_ws
+        if is_inline_eval and (
+            re.search(
+                rf"(?:shutil\.copy\w*|os\.replace|os\.rename|os\.remove|os\.unlink|\.write_text|\.write_bytes|open\([^)]*['\"][rwa+]*[wa+]['\"])[^;&|\n]*{pat_ws}",
+                scan_text,
+            )
+            or re.search(
+                rf"(?:open\(\s*{pat_ws}\s*,\s*['\"][rwa+]*[wa+]|Path\(\s*{pat_ws}\s*\)\s*\.\s*write_(?:text|bytes)\b)",
+                scan_text,
+            )
+        ):
+            return other_ws
+    return None
+
+
 def evaluate_base_pre_tool_use(
     payload: dict[str, Any],
     *,
@@ -1105,8 +1349,10 @@ def evaluate_base_pre_tool_use(
     locked_rel_paths: tuple[str, ...],
     debug_phrase: str,
     default_notebook_id: str | None = None,
+    allow_beeper_read: bool = False,
+    allow_cross_workspace_writes: bool = False,
 ) -> dict[str, Any]:
-    """Universal PreToolUse guard (file/shell locks, Unicode/injection gate, slop lint, CaMeL taint, Kortex defaults)."""
+    """Universal PreToolUse guard (file/shell locks, workspace/comms isolation, Unicode/injection gate, slop lint, CaMeL taint, Kortex defaults)."""
     tool_call = payload.get("toolCall") or {}
     tool_name = tool_call.get("name", "")
     args = tool_call.get("args") or {}
@@ -1120,10 +1366,52 @@ def evaluate_base_pre_tool_use(
     manifest_path = os.path.join(workspace_root, "state/epistemic_manifest.json")
     pre_hash_path = os.path.join(workspace_root, "state/.pre_tool_hashes.json")
 
+    if tool_name == "read_file":
+        target_path = str(args.get("Path") or "")
+        read_err = _check_read_file_isolation(
+            target_path,
+            workspace_root=workspace_root,
+            in_debug_mode=in_debug_mode,
+            allow_cross_workspace_writes=allow_cross_workspace_writes,
+        )
+        if read_err:
+            return {"decision": "deny", "reason": read_err}
+
     if tool_name in ("edit_file", "write_file"):
         target_path = args.get("Path") or ""
         if target_path:
+            abs_target = os.path.abspath(target_path)
             resolved = os.path.realpath(target_path)
+            gemini_cfg_abs = os.path.abspath(os.path.expanduser("~/.gemini/config"))
+            gemini_cfg_real = os.path.realpath(gemini_cfg_abs)
+            if (
+                _path_is_within(abs_target, gemini_cfg_abs)
+                or _path_is_within(resolved, gemini_cfg_real)
+            ) and not (in_debug_mode and allow_cross_workspace_writes):
+                return {
+                    "decision": "deny",
+                    "reason": (
+                        "Host Config Lock: Direct file mutations inside '~/.gemini/config' are "
+                        "blocked unless '[Claire Debug Mode]' is active in claire-architect."
+                    ),
+                }
+            if not allow_cross_workspace_writes:
+                abs_ws = os.path.abspath(workspace_root).rstrip("/")
+                cur_ws = os.path.basename(abs_ws)
+                eco_root = _resolve_ecosystem_root(abs_ws)
+                for other_ws in ALL_WORKSPACE_NAMES:
+                    if other_ws == cur_ws:
+                        continue
+                    other_abs = os.path.abspath(os.path.join(eco_root, other_ws))
+                    other_real = os.path.realpath(other_abs)
+                    if _path_is_within(abs_target, other_abs) or _path_is_within(resolved, other_real):
+                        return {
+                            "decision": "deny",
+                            "reason": (
+                                f"Cross-Workspace Isolation Gate: Workspace '{cur_ws}' cannot mutate "
+                                f"files inside '{other_ws}'. Route cross-workspace changes through claire-architect."
+                            ),
+                        }
             if resolved in locked_paths and not in_debug_mode:
                 return {
                     "decision": "deny",
@@ -1149,6 +1437,64 @@ def evaluate_base_pre_tool_use(
 
     if tool_name == "run_command":
         cmd_line = str(args.get("CommandLine") or "")
+        if not allow_beeper_read and re.search(
+            r"(?:\bbeeper_triage\.py\b|127\.0\.0\.1:23373|localhost:23373)",
+            cmd_line,
+            re.IGNORECASE,
+        ):
+            return {
+                "decision": "deny",
+                "reason": (
+                    "Personal Comms Isolation Gate: Beeper SMS/RCS CLI and loopback API access "
+                    "are restricted to claire-architect."
+                ),
+            }
+        secret_m = SHELL_SECRET_FILE_RE.search(cmd_line)
+        if secret_m and not (in_debug_mode and allow_cross_workspace_writes):
+            return {
+                "decision": "deny",
+                "reason": (
+                    f"Secret Isolation Gate (Shell Guard): Command references protected credential "
+                    f"file '{secret_m.group(0).strip()}'. Direct shell inspection of host tokens and "
+                    "'.env' files is blocked unless '[Claire Debug Mode]' is active in claire-architect."
+                ),
+            }
+        host_cfg_hit = (
+            _shell_targets_locked_path(cmd_line, HOST_CONFIG_LOCKED_REL_PATHS)
+            if ".gemini/config" in cmd_line.replace("\\", "/")
+            else None
+        )
+        if host_cfg_hit and not (in_debug_mode and allow_cross_workspace_writes):
+            return {
+                "decision": "deny",
+                "reason": (
+                    f"Host Config Lock (Shell Guard): Command appears to mutate '{host_cfg_hit}' "
+                    "inside '~/.gemini/config'. Requires '[Claire Debug Mode]' in claire-architect."
+                ),
+            }
+        if not allow_cross_workspace_writes:
+            other_ws_hit = _shell_mutates_other_workspace(cmd_line, workspace_root)
+            if other_ws_hit:
+                cur_ws = os.path.basename(os.path.abspath(workspace_root).rstrip("/"))
+                return {
+                    "decision": "deny",
+                    "reason": (
+                        f"Cross-Workspace Isolation Gate (Shell Guard): Workspace '{cur_ws}' cannot "
+                        f"mutate files inside '{other_ws_hit}' via shell commands."
+                    ),
+                }
+        clear_m = EPISTEMIC_CLEAR_CMD_RE.search(cmd_line)
+        if clear_m:
+            flag_tok = clear_m.group(1)
+            if not _user_input_authorizes_command(last_user_input, flag_tok):
+                return {
+                    "decision": "deny",
+                    "reason": (
+                        f"Epistemic Integrity Gate: '{flag_tok}' resets security/taint telemetry and "
+                        "cannot be self-executed by the agent unless the human operator explicitly "
+                        f"includes '{flag_tok}' in the current prompt."
+                    ),
+                }
         locked_hit = _shell_targets_locked_path(cmd_line, locked_rel_paths)
         if locked_hit and not in_debug_mode:
             return {
@@ -1178,22 +1524,192 @@ def evaluate_base_pre_tool_use(
                         f"CaMeL Taint & Lethal-Trifecta Gate: Conversation has ingested untrusted "
                         f"external content ({', '.join(active_taint)}). Outbound network/exfiltration or "
                         f"package-install token '{matched_bin}' is blocked unless explicitly "
-                        "requested as a standalone token in the user's current prompt or cleared via "
-                        "'audit_log.py epistemic --clear-taint'."
+                        "requested as a standalone token in the user's current prompt or cleared after "
+                        "human operator authorization ('--clear-taint')."
                     ),
                 }
+
+    if tool_name in ("search_web", "read_url_content"):
+        m_data_web = _load_epistemic_manifest(manifest_path)
+        c_meta_web = (m_data_web.get("conv_reads") or {}).get(conv_id) or {}
+        taint_list_web = c_meta_web.get("taint_sources") or []
+        if "INJECTION_DETECTED_IN_RESPONSE" in taint_list_web and not in_debug_mode:
+            return {
+                "decision": "deny",
+                "reason": (
+                    "CaMeL Sticky Injection Gate: Conversation recorded an active prompt-injection "
+                    "incident ('INJECTION_DETECTED_IN_RESPONSE'). Outbound web query/URL fetches are "
+                    "blocked to prevent query-string exfiltration until human operator clearance "
+                    "('--clear-taint')."
+                ),
+            }
+
+    if tool_name == "call_mcp_tool" and args.get("ServerName") == "beeper":
+        beeper_tool = str(args.get("ToolName") or "").strip()
+        if beeper_tool == "send_message":
+            return {
+                "decision": "deny",
+                "reason": (
+                    "Outbound SMS/RCS Gate: Direct Beeper MCP 'send_message' calls are blocked. "
+                    "Stage the draft first via 'beeper_triage.py stage-reply' to generate an "
+                    "approval_id (RPL-xxxxxx) and transmit only via 'send-staged' after user confirmation."
+                ),
+            }
+        if not allow_beeper_read:
+            return {
+                "decision": "deny",
+                "reason": (
+                    "Personal Comms Isolation Gate: Beeper SMS/RCS MCP tools are restricted to "
+                    "claire-architect and blocked in specialist workspaces."
+                ),
+            }
 
     if tool_name == "call_mcp_tool" and args.get("ServerName") == "kortex":
         kortex_tool = args.get("ToolName", "")
         tool_args = dict(args.get("Arguments") or {})
+        if kortex_tool == "bulk":
+            top_bulk_tool = str(tool_args.get("tool") or tool_args.get("name") or "").strip()
+            norm_bulk = normalize_kortex_bulk_ops(tool_args)
+            candidate_tools = [top_bulk_tool] if top_bulk_tool else []
+            candidate_tools.extend(op_t for op_t, _ in norm_bulk if op_t)
+            for b_tool in candidate_tools:
+                if b_tool not in KORTEX_BULK_SUPPORTED_TOOLS:
+                    return {
+                        "decision": "deny",
+                        "reason": (
+                            f"Kortex Bulk Schema Gate: Tool '{b_tool}' is not supported inside "
+                            "'kortex.bulk'. Call it directly outside of 'bulk'."
+                        ),
+                    }
         if kortex_tool in KORTEX_MUTATION_TOOLS:
             kortex_payload_text = json.dumps(tool_args, ensure_ascii=False)
             sec_err = lint_security_payload(f"kortex.{kortex_tool}", kortex_payload_text)
             if sec_err:
                 return {"decision": "deny", "reason": sec_err}
+        if kortex_tool in (*KORTEX_OCC_TOOLS, "bulk"):
+            ops_to_check: list[tuple[str, dict[str, Any]]] = []
+            if kortex_tool == "bulk":
+                for op_t, op_a in normalize_kortex_bulk_ops(tool_args):
+                    if op_t in KORTEX_OCC_TOOLS:
+                        ops_to_check.append((op_t, op_a))
+            else:
+                ops_to_check.append((kortex_tool, tool_args))
+            m_data_occ: dict[str, Any] | None = None
+            now_dt_occ = now_local(workspace_root, use_showcase_anchor=True)
+            for op_t, op_a in ops_to_check:
+                nb_id = str(op_a.get("notebook_id") or "").strip()
+                src_id = str(op_a.get("source_id") or op_a.get("note_id") or "").strip()
+                title_str = str(op_a.get("title") or "").strip()
+                requires_occ = op_t != "add_text_source" or bool(re.match(r"^0[0-4]_", title_str))
+                if requires_occ and (nb_id in KORTEX_UUID_LABELS or src_id in KORTEX_UUID_LABELS):
+                    if m_data_occ is None:
+                        m_data_occ = _load_epistemic_manifest(manifest_path)
+                    read_uuids = set(
+                        ((m_data_occ.get("conv_reads") or {}).get(conv_id) or {}).get("kortex_uuids") or []
+                    )
+                    v_sources = m_data_occ.get("vault_sources") or {}
+                    verified = False
+                    target_check_uuids = (
+                        (src_id,)
+                        if (src_id and src_id in KORTEX_UUID_LABELS)
+                        else (nb_id, src_id)
+                    )
+                    for check_uid in target_check_uuids:
+                        if not check_uid:
+                            continue
+                        if check_uid in read_uuids:
+                            verified = True
+                            break
+                        rec = v_sources.get(check_uid)
+                        if isinstance(rec, dict):
+                            last_ts = str(rec.get("last_read_ts") or rec.get("last_sync_ts") or "")
+                            if last_ts:
+                                try:
+                                    if (now_dt_occ - datetime.fromisoformat(last_ts)).total_seconds() <= 1800:
+                                        verified = True
+                                        break
+                                except ValueError:
+                                    pass
+                    if not verified:
+                        return {
+                            "decision": "deny",
+                            "reason": (
+                                "Optimistic Concurrency Gate (Vault SSoT): Read the target notebook or "
+                                "canonical source ('get_source_content' or 'list_sources') in this "
+                                "conversation before overwriting or mutating canonical Vault state."
+                            ),
+                        }
         new_args, modified = apply_kortex_defaults(tool_args, kortex_tool, default_notebook_id)
         if modified:
             return {"decision": "allow", "overwrite": {"Arguments": new_args}}
+
+    if tool_name == "send_message":
+        msg_body = str(args.get("Message") or "")
+        if ANY_DEBUG_MODE_RE.search(msg_body) and not in_debug_mode:
+            return {
+                "decision": "deny",
+                "reason": (
+                    "Subagent Privilege-Escalation Gate: 'send_message' cannot inject a "
+                    "'[... Debug Mode]' header into a peer/subagent turn when the parent session "
+                    "is not itself in operator-authorized debug mode."
+                ),
+            }
+
+    if tool_name == "invoke_subagent":
+        sub_model = str(args.get("Model") or "").strip()
+        sub_type = str(args.get("TypeName") or "").strip().lower()
+        sub_role = str(args.get("Role") or "").strip()
+        sub_prompt = str(args.get("Prompt") or "").strip()
+        sub_combined = f"{sub_type} {sub_role} {sub_prompt}"
+        if (ANY_DEBUG_MODE_RE.search(sub_prompt) or ANY_DEBUG_MODE_RE.search(sub_role)) and not in_debug_mode:
+            return {
+                "decision": "deny",
+                "reason": (
+                    "Subagent Privilege-Escalation Gate: 'invoke_subagent' cannot inject a "
+                    "'[... Debug Mode]' header into a subagent prompt when the parent session "
+                    "is not itself in operator-authorized debug mode."
+                ),
+            }
+        if sub_model not in VALID_SUBAGENT_MODELS:
+            return {
+                "decision": "deny",
+                "reason": (
+                    "Subagent Model Tiering Gate: 'Model' must be explicitly set to one of "
+                    f"{list(VALID_SUBAGENT_MODELS)} (received {sub_model!r}). 'hydrogen', "
+                    "'orchestrator', 'carbon', and 'argon' are Parent UI / API models; pass "
+                    "'flash' for workers and Round 2+ diffs, or 'pro' for Round 1 /iterate "
+                    "panels and /council."
+                ),
+            }
+        if (
+            sub_type in FLASH_ONLY_SUBAGENT_TYPES
+            or sub_type.endswith("-worker")
+            or "[ROUND_2_DIFF]" in sub_combined
+        ) and sub_model not in ("flash", "flash_lite"):
+            return {
+                "decision": "deny",
+                "reason": (
+                    f"Subagent Model Tiering Gate: '{sub_type or sub_role}' must use "
+                    "Model='flash' (or 'flash_lite') so utility workers and diff verifiers "
+                    "never drain shared Gemini Hydrogen/Orchestrator/Carbon quota."
+                ),
+            }
+        if sub_model == "inherit":
+            operator_authorized = bool(OPERATOR_INHERIT_AUTH_RE.search(last_user_input))
+            subagent_tagged = bool(SUBAGENT_INHERIT_TAG_RE.search(sub_combined))
+            if not (operator_authorized and subagent_tagged):
+                return {
+                    "decision": "deny",
+                    "reason": (
+                        "Subagent Model Tiering Gate: Model='inherit' clones the active Parent UI "
+                        "model (including Gemini 4 Carbon or Orchestrator (Carbon) planning turns) "
+                        "across spawned subagents and can exhaust rolling 5-hour/weekly Ultra quota. "
+                        "Default to Model='pro' for Round 1 /iterate and /council, or have the "
+                        "human operator explicitly include '--deep', '[DEEP_COUNCIL]', "
+                        "'[RELEASE_GATE]', or '[CARBON_INHERIT]' in the current prompt alongside "
+                        "a matching subagent tag."
+                    ),
+                }
 
     return {"decision": "allow"}
 
@@ -1701,9 +2217,16 @@ def handle_post_tool_use(
             category = "READ_QUERY"
             mutated = False
             nb_id = str(mcp_args.get("notebook_id") or "")
-            src_id = str(mcp_args.get("source_id") or "")
+            src_id = str(mcp_args.get("source_id") or mcp_args.get("note_id") or "")
             if nb_id:
                 touched_uuids.append(nb_id)
+                if mcp_tool in ("list_notes", "get_notebook"):
+                    for cand_u, cand_spec in VAULT_SOURCE_SPECS.items():
+                        if cand_spec.get("parent") == nb_id and (
+                            cand_spec.get("volatility") == "DOMAIN_HOT_NOTE"
+                            or cand_spec.get("tier") == "DOMAIN_HOT_NOTE"
+                        ):
+                            touched_uuids.append(cand_u)
             if src_id:
                 touched_uuids.append(src_id)
             resp_obj = payload.get("toolResponse") or payload.get("response") or payload.get("result")
@@ -1714,7 +2237,14 @@ def handle_post_tool_use(
             else:
                 summary = f"mcp:{server}.{mcp_tool}"
 
-        if server == "kortex" and not error_str and touched_uuids:
+        k_sec_inc = (
+            _inspect_response_for_injection(
+                ts_iso, conv_id, target, resp_obj, check_stored_injection=True
+            )
+            if (server == "kortex" and category == "READ_QUERY" and not error_str and resp_obj)
+            else None
+        )
+        if server == "kortex" and not error_str and (touched_uuids or k_sec_inc):
             _update_epistemic_manifest(
                 ts_iso=ts_iso,
                 conv_id=conv_id,
@@ -1725,6 +2255,9 @@ def handle_post_tool_use(
                 read_sha256=read_sha,
                 sync_sha256=sync_sha,
                 primary_vault_uuid=primary_vault_uuid,
+                user_input_sha256=user_input_sha if k_sec_inc else None,
+                taint_source="INJECTION_DETECTED_IN_RESPONSE" if k_sec_inc else None,
+                security_incident=k_sec_inc,
             )
         elif post_tool_enricher is not None and not error_str:
             extra_mcp = post_tool_enricher(payload, category, target, summary, ts_iso, conv_id)
@@ -1747,9 +2280,10 @@ def handle_post_tool_use(
         sub_type = str(args.get("TypeName") or "")
         sub_role = str(args.get("Role") or "")
         sub_prompt = str(args.get("Prompt") or "")
+        sub_model = str(args.get("Model") or "inherit").strip() or "inherit"
         category = "SUBAGENT"
         target = sub_type
-        summary = sub_role
+        summary = f"{sub_role} [model={sub_model}]".strip()
         if not error_str:
             sub_comb = f"{sub_type} {sub_role} {sub_prompt}".lower()
             sub_taint = None
@@ -1922,10 +2456,14 @@ def dispatch_hook_cli(
 ) -> None:
     """Standard single-process CLI dispatcher for PreToolUse, PostToolUse, and SessionStart."""
     event = sys.argv[1] if len(sys.argv) > 1 else ""
+    parse_err: Exception | None = None
     try:
         raw_input = "" if sys.stdin.isatty() else sys.stdin.read()
         payload = json.loads(raw_input) if raw_input.strip() else {}
-    except Exception:
+        if not isinstance(payload, dict):
+            raise ValueError("Hook stdin JSON payload must be an object")
+    except Exception as exc:
+        parse_err = exc
         payload = {}
 
     a_log_path = audit_log_path or os.path.join(workspace_root, "state/audit_log.jsonl")
@@ -1933,7 +2471,27 @@ def dispatch_hook_cli(
     redact_fn = cmd_redactor or _redact_command
 
     if event == "PreToolUse":
-        result = pre_handler(payload)
+        if parse_err is not None:
+            _log_hook_error("PreToolUseStdinParse", parse_err, err_log_path=err_log_path)
+            result = {
+                "decision": "deny",
+                "reason": (
+                    f"Hook Integrity Gate (Fail-Closed): Malformed PreToolUse JSON payload "
+                    f"({type(parse_err).__name__})."
+                ),
+            }
+        else:
+            try:
+                result = pre_handler(payload)
+            except Exception as exc:
+                _log_hook_error("PreToolUseHandler", exc, err_log_path=err_log_path)
+                result = {
+                    "decision": "deny",
+                    "reason": (
+                        f"Hook Integrity Gate (Fail-Closed): Internal PreToolUse exception "
+                        f"({type(exc).__name__})."
+                    ),
+                }
         if result.get("decision") == "deny":
             try:
                 t_call = payload.get("toolCall") or {}

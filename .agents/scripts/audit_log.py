@@ -80,7 +80,7 @@ WORKSPACE_TURN0_SPECS = (
         "workspaces/01_claire_architect_INTJ.md",
         ".agents/rules/human-voice.md",
         ("state/ecosystem_registry.md", "state/routing_matrix.md", "state/active_sprint.md"),
-        7648,
+        9456,
     ),
     (
         "Elmer",
@@ -91,9 +91,8 @@ WORKSPACE_TURN0_SPECS = (
         (
             "state/campaign_primary_summary.md",
             "state/campaign_primary_roster.md",
-            "state/campaign_secondary_summary.md",
         ),
-        14504,
+        11297,
     ),
     (
         "Chad",
@@ -124,6 +123,15 @@ WORKSPACE_TURN0_SPECS = (
         ".agents/rules/human-voice.md",
         ("state/strategy_lab_and_models.md", "state/paper_portfolio_and_ledger.md"),
         4361,
+    ),
+    (
+        "Xander",
+        "xander",
+        "XANDER_PROMPT.md",
+        "workspaces/06_xander_brand_ENTJ.md",
+        ".agents/rules/human-voice.md",
+        ("state/brand_portfolio_and_positioning.md", "state/active_campaigns_and_seo.md"),
+        6112,
     ),
 )
 
@@ -1211,10 +1219,25 @@ def cmd_epistemic(args: argparse.Namespace) -> None:
 
 
 def cmd_tokens(args: argparse.Namespace) -> None:
-    """Audit Turn-0 character/token footprint and anti-slop compliance across all 5 workspaces."""
+    """Audit Turn-0 character/token footprint and anti-slop compliance across all 6 workspaces."""
     violations: list[str] = validate_persona_and_panel_congruence(ECOSYSTEM_ROOT)
     rows: list[dict[str, Any]] = []
     tot_p_t = tot_v_t = tot_s_t = tot_all_t = 0
+    cutoff_7d = (now_local() - timedelta(days=7)).strftime("%Y-%m-%d")
+    subagent_7d_models: dict[str, int] = {"flash_lite": 0, "flash": 0, "pro": 0, "inherit": 0}
+    for ws in ALL_WORKSPACE_NAMES:
+        ws_log = (
+            DEFAULT_AUDIT_LOG
+            if ws == CURRENT_WORKSPACE_NAME
+            else os.path.join(ECOSYSTEM_ROOT, ws, "state/audit_log.jsonl")
+        )
+        ents, _ = _read_entries_strict(ws_log, workspace_label=ws, include_archives=False)
+        for e in ents:
+            if str(e.get("ts") or "")[:10] >= cutoff_7d and e.get("category") == "SUBAGENT" and e.get("status") == "OK":
+                summ_s = str(e.get("summary") or "")
+                m_mod = re.search(r"\[model=([^\]]+)\]", summ_s)
+                m_tier = m_mod.group(1) if m_mod else str(e.get("subagent_model") or "inherit")
+                subagent_7d_models[m_tier] = subagent_7d_models.get(m_tier, 0) + 1
 
     for label, folder, prompt_rel, fallback_prompt_rel, voice_rel, state_rels, fallback_state_chars in WORKSPACE_TURN0_SPECS:
         ws_dir = WORKSPACE_ROOT if folder == CURRENT_WORKSPACE_NAME else os.path.join(ECOSYSTEM_ROOT, folder)
@@ -1241,7 +1264,10 @@ def cmd_tokens(args: argparse.Namespace) -> None:
             v_chars, _ = _read_len(WORKSPACE_ROOT, voice_rel)
 
         s_chars = 0
+        missing_state = False
         for sr in state_rels:
+            if not os.path.isfile(os.path.join(ws_dir, sr)):
+                missing_state = True
             sc, stxt = _read_len(ws_dir, sr)
             s_chars += sc
             if stxt:
@@ -1250,7 +1276,7 @@ def cmd_tokens(args: argparse.Namespace) -> None:
                     violations.append(f"{folder}/{sr}: {err}")
                 if HIDDEN_UNICODE_RE.search(stxt):
                     violations.append(f"{folder}/{sr}: hidden Unicode detected")
-        if not s_chars and fallback_state_chars:
+        if (not s_chars or missing_state) and fallback_state_chars:
             s_chars = fallback_state_chars
             using_fallback = True
         if p_txt:
@@ -1289,6 +1315,7 @@ def cmd_tokens(args: argparse.Namespace) -> None:
                 {
                     "workspaces": rows,
                     "total_turn0_tokens": tot_all_t,
+                    "subagent_models_7d": subagent_7d_models,
                     "violations": violations,
                 },
                 indent=2,
@@ -1305,6 +1332,13 @@ def cmd_tokens(args: argparse.Namespace) -> None:
         print(
             f"| **ECOSYSTEM TOTAL** | **~{tot_p_t:,} t** | **~{tot_v_t:,} t** "
             f"| **~{tot_s_t:,} t** | **~{tot_all_t:,} tokens** |"
+        )
+        print(
+            f"\n- **7-Day Subagent Model Mix (`since {cutoff_7d}`):** "
+            f"`flash_lite={subagent_7d_models.get('flash_lite', 0)}`, "
+            f"`flash={subagent_7d_models.get('flash', 0)}`, "
+            f"`pro={subagent_7d_models.get('pro', 0)}`, "
+            f"`inherit={subagent_7d_models.get('inherit', 0)}`"
         )
     if violations:
         for v in violations:
@@ -1346,7 +1380,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--all-workspaces",
         "-a",
         action="store_true",
-        help="Aggregate audit logs across all 5 workspaces (claire-architect, elmer, chad, andy, grant).",
+        help="Aggregate audit logs across all 6 workspaces (claire-architect, elmer, chad, andy, grant, xander).",
     )
     p_q.add_argument("--limit", type=int, default=50, help="Max events to return (default: 50).")
     p_q.add_argument("--format", choices=("table", "json"), default="table", help="Output format.")
@@ -1371,7 +1405,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--all-workspaces",
         "-a",
         action="store_true",
-        help="Aggregate across all 5 workspaces.",
+        help="Aggregate across all 6 workspaces.",
     )
     p_sum.set_defaults(func=cmd_summary)
 
@@ -1389,7 +1423,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--all-workspaces",
         "-a",
         action="store_true",
-        help="Aggregate across all 5 workspaces.",
+        help="Aggregate across all 6 workspaces.",
     )
     p_cl.add_argument(
         "--format",
@@ -1407,7 +1441,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--all-workspaces",
         "-a",
         action="store_true",
-        help="Verify hash chains across all 5 workspaces in one JSON report.",
+        help="Verify hash chains across all 6 workspaces in one JSON report.",
     )
     p_v.set_defaults(func=cmd_verify)
 
@@ -1473,7 +1507,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_tok = sub.add_parser(
         "tokens",
-        help="Audit Turn-0 character/token footprint and anti-slop compliance across all 5 workspaces.",
+        help="Audit Turn-0 character/token footprint and anti-slop compliance across all 6 workspaces.",
     )
     p_tok.add_argument(
         "--format",

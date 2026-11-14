@@ -7,8 +7,6 @@ description: >-
   and gate outbound replies behind a two-phase human confirmation workflow.
 ---
 
-@[.agents/rules/human-voice.md](.agents/rules/human-voice.md)
-
 # Beeper Desktop SMS & RCS Triage Skill
 
 Use this skill to triage, search, or reply to SMS/RCS threads via Beeper Desktop (`http://127.0.0.1:23373`) while keeping raw message payloads out of the primary orchestrator context.
@@ -17,7 +15,7 @@ Use this skill to triage, search, or reply to SMS/RCS threads via Beeper Desktop
 
 1. **Mandatory Subagent Delegation for Triage & Search (Zero Main-Thread Bloat):**
    - Never run `beeper_triage.py triage` or `beeper_triage.py search` directly inside the primary conversation. Raw message JSON dumps belong in a disposable worker subagent context.
-   - Define `sms-triage-worker` once per session via `define_subagent` (`EnableWriteTools: true`, `EnableMCPTools: false`, `EnableSubagentTools: false`) and dispatch it via `invoke_subagent` (`Model: "inherit"`, `Workspace: "inherit"`).
+   - Define `sms-triage-worker` once per session via `define_subagent` (`EnableWriteTools: true`, `EnableMCPTools: false`, `EnableSubagentTools: false`) and dispatch it via `invoke_subagent` (`Model: "flash"`, `Workspace: "inherit"`). `core_hooks.py` locks `sms-triage-worker` to `flash` or `flash_lite` so personal communication and calendar extraction never inherit Gemini 4 Hydrogen/Orchestrator/Carbon or stall on shared frontier quota limits. Once the worker returns its summary, terminate it via `manage_subagents(Action="kill", ConversationIds=[...])`.
    - Instruct the worker to run `beeper_triage.py triage` (or `search`), absorb the raw JSON in its own context window, and reply to the lead agent in `<=175` words containing only:
      1. Actionable or unread human threads (`chat_id`, contact/group title, timestamp, and exact question/message),
      2. Extracted calendar events or scheduling questions (dates, times, participants),

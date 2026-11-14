@@ -4,17 +4,17 @@
     "SessionStart": [
       {
         "type": "command",
-        "command": "python3 .agents/scripts/claire_hooks.py SessionStart",
+        "command": "if [ -f scripts/claire_hooks.py ]; then exec python3 scripts/claire_hooks.py SessionStart; else exec python3 .agents/scripts/claire_hooks.py SessionStart; fi",
         "timeout": 5
       }
     ],
     "PreToolUse": [
       {
-        "matcher": "edit_file|write_file|run_command|call_mcp_tool",
+        "matcher": "edit_file|write_file|read_file|run_command|call_mcp_tool|invoke_subagent|send_message|search_web|read_url_content",
         "hooks": [
           {
             "type": "command",
-            "command": "python3 .agents/scripts/claire_hooks.py PreToolUse",
+            "command": "if [ -f scripts/claire_hooks.py ]; then exec python3 scripts/claire_hooks.py PreToolUse; else exec python3 .agents/scripts/claire_hooks.py PreToolUse; fi",
             "timeout": 5
           }
         ]
@@ -26,7 +26,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 .agents/scripts/claire_hooks.py PostToolUse",
+            "command": "if [ -f scripts/claire_hooks.py ]; then exec python3 scripts/claire_hooks.py PostToolUse; else exec python3 .agents/scripts/claire_hooks.py PostToolUse; fi",
             "timeout": 5
           }
         ]

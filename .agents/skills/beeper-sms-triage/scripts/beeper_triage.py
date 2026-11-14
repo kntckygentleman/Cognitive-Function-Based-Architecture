@@ -20,6 +20,7 @@ import json
 import os
 from pathlib import Path
 import secrets
+import shutil
 import subprocess
 import sys
 from typing import Any, Callable
@@ -122,6 +123,7 @@ def cmd_configure_token(args: argparse.Namespace) -> None:
         "headers": {"Authorization": f"Bearer {token}"},
     }
     MCP_CONFIG_PATH.write_text(json.dumps(mcp_data, indent=2) + "\n", encoding="utf-8")
+    os.chmod(MCP_CONFIG_PATH, 0o600)
     print(f"Saved BEEPER_ACCESS_TOKEN to {ENV_PATH} and registered 'beeper' MCP in {MCP_CONFIG_PATH}.")
 
     os.environ["BEEPER_ACCESS_TOKEN"] = token
@@ -297,13 +299,15 @@ def cmd_remind(args: argparse.Namespace) -> None:
     )
 
     gcal_link = None
+    gcal_error = None
     if not args.no_phone_calendar:
         end_dt = remind_dt + timedelta(minutes=15)
         note_suffix = f" - {args.note}" if getattr(args, "note", "") else ""
         summary = f"[Follow Up] {chat.title}{note_suffix}"
-        gcal_bin = str(Path.home() / ".gemini" / "antigravity" / "bin" / "gcalendar")
-        if not Path(gcal_bin).exists():
-            gcal_bin = "gcalendar"
+        fallback_gcal = Path.home() / ".gemini" / "antigravity" / "bin" / "gcalendar"
+        gcal_bin = shutil.which("gcalendar") or (
+            str(fallback_gcal) if fallback_gcal.exists() else "gcalendar"
+        )
         cmd = [
             gcal_bin,
             "mutate",
@@ -324,6 +328,8 @@ def cmd_remind(args: argparse.Namespace) -> None:
             "none",
         ]
         proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
+        if proc.returncode != 0:
+            gcal_error = (proc.stderr or proc.stdout).strip()[:240]
         for line in proc.stdout.splitlines():
             if line.startswith("Link:"):
                 gcal_link = line.split("Link:", 1)[1].strip()
@@ -337,6 +343,7 @@ def cmd_remind(args: argparse.Namespace) -> None:
                 "remind_at": remind_dt.isoformat(),
                 "dismiss_on_incoming_message": not args.keep_on_reply,
                 "calendar_link": gcal_link,
+                **({"gcal_error": gcal_error} if gcal_error else {}),
             },
             indent=2,
         )
@@ -645,6 +652,11 @@ def cmd_oauth_login(args: argparse.Namespace) -> None:
             parsed = urlparse(self.path)
             qs = parse_qs(parsed.query)
             if "code" in qs:
+                if qs.get("state") != [state]:
+                    captured["error"] = "oauth_state_mismatch"
+                    self.send_response(400)
+                    self.end_headers()
+                    return
                 captured["code"] = qs["code"][0]
                 self.send_response(200)
                 self.send_header("Content-Type", "text/html; charset=utf-8")

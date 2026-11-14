@@ -1,0 +1,36 @@
+# Cognitive Function Based Agent Architecture
+
+> Portable, zero-dependency Python agent harness providing deterministic pre-execution hooks, anti-slop prose gates, SHA-256 hash-chained audit logging, two-tier memory hydration with pluggable Single Source of Truth (SSoT) backends, and an anonymized Veil-of-Ignorance `/council` and `/iterate` critique system. Designed to be studied by humans and scraped directly by Claude Code, Cursor, Codex CLI, Windsurf, Cline, OpenCode, or Google Antigravity.
+
+If you want a ready-to-run template instead of scraping primitives manually, start with the companion starter repository: [Co-architect-Starter](https://github.com/kntckygentleman/Co-architect-Starter).
+
+## Agent Scraping & Adaptation Layer (Start Here)
+- [AGENTS.md](AGENTS.md): Step-by-step instructions for coding agents extracting primitives from this repository into another codebase or agent runtime
+- [docs/AGENT_SCRAPING_AND_PORTABILITY.md](docs/AGENT_SCRAPING_AND_PORTABILITY.md): Tool/hook translation matrix (`Antigravity` -> `Claude Code` -> `Cursor` -> `Codex` -> `Python/TS`), stdin/stdout JSON contract, minimal Python adapter, and 4 copy-ready extraction recipes
+- [docs/PLUGGABLE_SSOT_ARCHITECTURE.md](docs/PLUGGABLE_SSOT_ARCHITECTURE.md): How to swap the canonical Single Source of Truth (Local Markdown + Git, Obsidian, Notion MCP, SQLite/Postgres, Google Drive, or NotebookLM) while keeping Turn-0 `state/*.md` caches compact
+
+## Portable Kernel & Policy Modules (Copy Anywhere)
+- [.agents/scripts/core_hooks.py](.agents/scripts/core_hooks.py): Shared zero-dependency Python kernel (`evaluate_base_pre_tool_use`, `lint_markdown_slop`, `lint_security_payload`, `apply_kortex_defaults`, CaMeL untrusted-input taint gates, `fcntl`/`msvcrt` file locking)
+- [.agents/scripts/audit_log.py](.agents/scripts/audit_log.py): SHA-256 hash-chained audit log verifier, query CLI, ADR compiler, bitemporal epistemic checker, and Turn-0 token counter
+- [.agents/rules/human-voice.md](.agents/rules/human-voice.md): Literal, anti-slop prose rules enforced deterministically before file writes complete
+- [.agents/rules/state-hydration-example.md](.agents/rules/state-hydration-example.md): Turn-0 L1 cache hydration pattern (`<100` lines and `<8,000` bytes per cache file)
+
+## Portable Adversarial Review Skills
+- [.agents/skills/council/SKILL.md](.agents/skills/council/SKILL.md): 7-seat Veil-of-Ignorance review workflow across Rational, Human/Somatic, and 0.5x Devil's Advocate seats
+- [.agents/skills/council/references/personas.md](.agents/skills/council/references/personas.md): Clean-room system prompts for anonymized read-only critic seats
+- [.agents/skills/iterate/SKILL.md](.agents/skills/iterate/SKILL.md): Evaluate -> Plan -> Stage-Execute loop without touching live files prematurely
+- [.agents/skills/iterate/references/critic_panels.md](.agents/skills/iterate/references/critic_panels.md): Domain-specific 3-seat critic panel definitions
+- [.agents/skills/iterate/scripts/iterate_stage.py](.agents/skills/iterate/scripts/iterate_stage.py): Isolated staging sandbox, failure-trace bundler, snapshot validator, and patch applier
+
+## Reference Deployment Fixtures (Antigravity + Cloud Vault Example)
+- [README.md](README.md): Layperson overview, architectural walkthrough, 6-workspace summary, and verification commands
+- [FRAMEWORK_CHANGELOG.md](FRAMEWORK_CHANGELOG.md): Turn-0 token telemetry across all six reference workspaces (`27,803` total Turn-0 tokens)
+- [.agents/scripts/claire_hooks.py](.agents/scripts/claire_hooks.py): Reference workspace hook extension showing calendar OCC, messaging gates, and NotebookLM UUID registry checks
+- [.agents/scripts/global_fallback_hooks.py](.agents/scripts/global_fallback_hooks.py): Unattached-session secret/host-config guard
+- [.agents/skills/beeper-sms-triage/SKILL.md](.agents/skills/beeper-sms-triage/SKILL.md): Reference isolated worker pattern (`<=175`-word summary + two-step send confirmation)
+- [workspaces/](workspaces/): Six redacted cognitive-counterweight specifications (`01` through `06`)
+- [state/](state/): Reference L1 caches (`ecosystem_registry.md`, `routing_matrix.md`, `active_sprint.md`, `archive_decisions.md`) using synthetic fixture IDs (`00000000-0000-4000-8000-000000000001`..`012`)
+
+## Optional Tests
+- [tests/test_hooks_and_invariants.py](tests/test_hooks_and_invariants.py): 25+ invariant checks covering locks, anti-slop, security gates, OCC, token parity, and zero PII
+- [.agents/skills/iterate/tests/test_iterate_stage.py](.agents/skills/iterate/tests/test_iterate_stage.py): Clean-room staging unit tests

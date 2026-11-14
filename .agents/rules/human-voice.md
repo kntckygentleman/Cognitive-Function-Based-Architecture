@@ -25,10 +25,10 @@ Write like a normal, articulate human colleague talking across a desk. Avoid the
 
 ## 3. Literal Language Over Metaphors
 - Use plain, literal words. Do not use physics, construction, or business metaphors to describe software, ideas, or workflows.
-- Banned metaphor terms: flywheel, north star, connective tissue, load-bearing, sieve, scaffolding, friction, guardrails, unpack, double-click, move the needle, hygiene, ecosystem, North Star, blueprint, symphonic, battle-tested.
+- Banned metaphor terms: flywheel, north star, connective tissue, load-bearing, sieve, guardrails, unpack, double-click, move the needle, hygiene, symphonic, battle-tested.
 
 ## 4. Banned AI Vocabulary
-Do not use standard LLM filler words, including: delve, crucial, pivotal, landscape, tapestry, testament, underscore, foster, streamline, robust, seamless, paradigm, synergy, holistic, multifaceted, Nuanced, empower, elevate, overarching, delve into, or using "leverage" as a verb (say "use" instead).
+Do not use standard LLM filler words, including: delve, crucial, pivotal, tapestry, testament, underscore, foster, streamline, robust, seamless, paradigm, synergy, holistic, multifaceted, nuanced, empower, overarching, delve into, or using "leverage" as a verb (say "use" instead).
 
 ## 5. Formatting and Cadence
 - Default to normal paragraphs for conversation.
