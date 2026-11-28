@@ -5,10 +5,11 @@ Installed via `~/.gemini/config/hooks.json`.
 1. Immediately defers (`{"decision": "allow"}` / `{}`) with zero duplicate logging whenever any
    attached `workspacePaths` entry already defines its own `.agents/hooks.json`.
 2. For unattached sessions (`workspacePaths: []`) or external repositories without workspace hooks,
-   enforces Host Config Lock (`~/.gemini/config`), Ecosystem Core Architecture Lock across all 6
+   enforces Host Config Lock (`~/.gemini/config`), Ecosystem Core Architecture Lock across all 7
    workspaces in `~/antigravity`, Secret Isolation (`mcp_config.json`, OAuth tokens, SSH keys,
-   ecosystem `.env`), and Personal Comms Isolation (Beeper SMS/RCS) without imposing Claire's
-   persona/anti-slop/model-tiering rules on unrelated coding projects.
+   ecosystem `.env`), cross-workspace read isolation, and Personal Comms Isolation (Beeper SMS/RCS
+   and Gmail) without imposing Claire's persona/anti-slop/model-tiering rules on unrelated coding
+   projects.
 """
 
 from __future__ import annotations
@@ -59,7 +60,7 @@ def _try_fast_read_file_cli() -> tuple[dict[str, Any] | None, str | None]:
             raise SystemExit(0)
         abs_t = os.path.abspath(os.path.expanduser(t_path))
         real_t = os.path.realpath(abs_t)
-        eco_abs = os.path.abspath(os.environ.get("ANTIGRAVITY_ECOSYSTEM_ROOT", os.path.expanduser("~/antigravity")))
+        eco_abs = os.path.abspath(os.environ.get("CLAIRE_ECOSYSTEM_ROOT") or os.environ.get("ANTIGRAVITY_ECOSYSTEM_ROOT", os.path.expanduser("~/antigravity")))
         eco_real = os.path.realpath(eco_abs)
         gemini_abs = os.path.abspath(os.path.expanduser("~/.gemini"))
         gemini_real = os.path.realpath(gemini_abs)
@@ -76,6 +77,9 @@ def _try_fast_read_file_cli() -> tuple[dict[str, Any] | None, str | None]:
                 or _fast_path_is_within(cand, gemini_abs)
                 or _fast_path_is_within(cand, gemini_real)
             ):
+                denied = True
+                break
+            if _fast_path_is_within(cand, eco_abs) or _fast_path_is_within(cand, eco_real):
                 denied = True
                 break
             if (
@@ -104,13 +108,19 @@ if str(_SCRIPT_DIR) not in sys.path:
 
 from core_hooks import (  # noqa: E402
     ALL_WORKSPACE_NAMES,
+    BENIGN_REDIRECT_RE,
     ECOSYSTEM_ROOT,
     HOST_CONFIG_LOCKED_REL_PATHS,
+    SECRET_FLAG_REDACT_RE,
+    SHELL_READ_PROTECTED_WORKSPACES,
     SHELL_SECRET_FILE_RE,
+    _GMAIL_CMD_HEAD,
+    _SHELL_STOP,
     _check_read_file_isolation,
     _classify_file_target,
     _extract_file_mutation_text,
     _path_is_within,
+    _shell_reads_protected_workspace,
     _shell_targets_locked_path,
     dispatch_hook_cli,
     handle_post_tool_use as _core_handle_post_tool_use,
@@ -131,6 +141,7 @@ ECOSYSTEM_LOCKED_BASENAMES = (
     "state/vault_manifest.json",
     ".agents/hooks.json",
     ".agents/scripts/core_hooks.py",
+    ".agents/scripts/fast_read_guard.py",
     ".agents/scripts/claire_hooks.py",
     ".agents/scripts/global_fallback_hooks.py",
     ".agents/scripts/audit_log.py",
@@ -224,6 +235,33 @@ def handle_pre_tool_use(payload: dict[str, Any]) -> dict[str, Any]:
                 )
                 if read_err:
                     return {"decision": "deny", "reason": _neutralize_reason(read_err)}
+            shared_agents_abs = os.path.join(eco_abs, "claire-architect", ".agents")
+            shared_agents_real = os.path.realpath(shared_agents_abs)
+            schemas_abs = os.path.join(eco_abs, "shared_exports", "schemas")
+            schemas_real = os.path.realpath(schemas_abs)
+            in_shared_kernel = (
+                (
+                    _path_is_within(real_t, shared_agents_real)
+                    and (
+                        not _path_is_within(abs_t, os.path.join(eco_abs, "claire-architect"))
+                        or _path_is_within(abs_t, shared_agents_abs)
+                    )
+                )
+                or _path_is_within(abs_t, schemas_abs)
+                or _path_is_within(real_t, schemas_real)
+            )
+            if not in_shared_kernel:
+                for ws in ALL_WORKSPACE_NAMES:
+                    ws_abs = os.path.join(eco_abs, ws)
+                    ws_real = os.path.realpath(ws_abs)
+                    if _path_is_within(abs_t, ws_abs) or _path_is_within(real_t, ws_real):
+                        return {
+                            "decision": "deny",
+                            "reason": (
+                                f"Global Workspace Isolation Gate: Unattached sessions cannot read "
+                                f"files inside '{ws}'. Open the workspace directly or use shared .agents/ kernel docs."
+                            ),
+                        }
 
     if tool_name in ("edit_file", "write_file"):
         target_path = str(args.get("Path") or "")
@@ -257,7 +295,9 @@ def handle_pre_tool_use(payload: dict[str, Any]) -> dict[str, Any]:
 
     if tool_name == "run_command":
         cmd_line = str(args.get("CommandLine") or "")
-        norm_cmd = cmd_line.replace("\\", "/")
+        norm_cmd = re.sub(r"\\\r?\n\s*", " ", cmd_line).replace("\\", "/")
+        stripped_cmd = BENIGN_REDIRECT_RE.sub(" ", norm_cmd)
+        scan_cmd = SECRET_FLAG_REDACT_RE.sub(r"\1REDACTED_ARG", stripped_cmd)
         if re.search(
             r"(?:^|[;&|]\s*|(?:python3?(?:\.\d+)?|bash|sh|zsh|env\s+\S+)\s+)(?:\S*/)?beeper_triage\.py\b|127\.0\.0\.1:23373|localhost:23373",
             cmd_line,
@@ -268,6 +308,39 @@ def handle_pre_tool_use(payload: dict[str, Any]) -> dict[str, Any]:
                 "reason": (
                     "Global Personal Comms Isolation Gate: Beeper SMS/RCS CLI and loopback API "
                     "access are blocked from unattached sessions."
+                ),
+            }
+        if re.search(_GMAIL_CMD_HEAD, cmd_line, re.IGNORECASE):
+            return {
+                "decision": "deny",
+                "reason": (
+                    "Global Personal Comms Isolation Gate: Gmail CLI access is blocked from "
+                    "unattached sessions."
+                ),
+            }
+        prot_hit = _shell_reads_protected_workspace(scan_cmd, "unattached")
+        if not prot_hit:
+            for prot in SHELL_READ_PROTECTED_WORKSPACES:
+                for root_cand in (eco_abs, eco_real):
+                    prot_prefix = f"{root_cand}/{prot}"
+                    m_prot = re.search(
+                        rf"(?:^|[\s'\"=;&|(]){re.escape(prot_prefix)}((?:/[^\s'\"`;|&)>,]*)?){_SHELL_STOP}",
+                        scan_cmd,
+                    )
+                    if m_prot:
+                        rem = m_prot.group(1) or ""
+                        if prot == "claire-architect" and rem.startswith("/.agents/") and "/.." not in rem:
+                            continue
+                        prot_hit = prot
+                        break
+                if prot_hit:
+                    break
+        if prot_hit:
+            return {
+                "decision": "deny",
+                "reason": (
+                    f"Global Privacy Wall (Shell Guard): Unattached sessions cannot reference files "
+                    f"inside protected workspace '{prot_hit}'."
                 ),
             }
         secret_m = SHELL_SECRET_FILE_RE.search(cmd_line)

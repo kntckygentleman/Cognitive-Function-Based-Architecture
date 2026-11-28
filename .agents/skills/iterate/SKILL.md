@@ -34,7 +34,7 @@ Use this skill whenever the user invokes `/iterate` (or asks to run an iterative
    - **Supermajority Thresholds, Zero-Delta Invariant, & Hard-Defect Veto:** Convergence requires **zero unreviewed file mutations** in the current round (`files_changed_vs_prev: []`) and **zero** verifiable correctness, security, test, or anti-slop defects (`--hard-defects 0`) in any dissenting seat, plus:
      - **7-Seat Full Council:** **`>=5/7`** seats returning `NO_CHANGES_REQUIRED`.
      - **3-Seat Domain Panels:** **`>=2/3`** seats returning `NO_CHANGES_REQUIRED`.
-     - **2-Seat `[ROUND_2_DIFF]` Verification Pair:** The `1.0x` primary lead returning `NO_CHANGES_REQUIRED` (`--primary-lead-converged`) with zero concrete defects from `*-entp` (`0.5x`), or `2/2` `NO_CHANGES_REQUIRED`.
+     - **2-Seat `[ROUND_2_DIFF]` Verification Pair:** The `1.0x` primary lead returning `NO_CHANGES_REQUIRED` (`--primary-lead-converged`) with zero concrete defects from `*-entp`, or `2/2` `NO_CHANGES_REQUIRED`.
      - **Omitted-Count Zero-Delta Fallback:** Any zero-delta round (`files_changed_vs_prev: []` and `--hard-defects 0`) when explicit seat counts are omitted.
    - Any round that modifies or deletes staged files (`files_changed_vs_prev` non-empty) records `SNAPSHOT_RECORDED` (`converged: false`) so newly written edits cannot bypass verification. Subjective style preferences or optional suggestions from `<=2` dissenting seats are logged as non-blocking notes in `iterate_plan.md` without triggering another round. Never manufacture cosmetic churn edits just to consume remaining requested rounds.
 
@@ -71,16 +71,16 @@ Determine the conversation's staging path (`STAGE_DIR="<artifact_dir>/scratch/it
 
 ### Step 2: Workspace-Aware Clean-Room Critic Dispatch (Tapered `Round 1 -> Round 2` Cadence)
 
-Select the critic panel based on the active workspace (unless the user explicitly overrides with `/iterate full-council`, `/iterate --full`, or a custom evaluation lens), reading [critic_panels.md](./references/critic_panels.md). Recommended Parent UI tier during `/iterate` orchestration is **Gemini 4 Hydrogen (`Medium` | `High`)** or **Orchestrator (Carbon)** for cross-workspace builds (reserve standalone **Gemini 4 Carbon (`Low` / `Medium`)** for single-session security or apex architectural overhauls so rolling 5-hour/weekly Ultra caps stay protected). Routine `/iterate` loops cap at **2 rounds** (`Round 1 Full Panel` on `Model: "pro"` -> `Round 2 Tapered Diff Verification Pair` on `Model: "flash"`); when the operator explicitly requests $K > 2$ rounds, Rounds $2..K$ continue using the `[ROUND_2_DIFF]` verification pair on `Model: "flash"` (unless `--full` / `full-council` was requested) until supermajority/lead convergence triggers:
+Select the critic panel based on the active workspace (unless the user explicitly overrides with `/iterate full-council`, `/iterate --full`, or a custom evaluation lens), reading [critic_panels.md](./references/critic_panels.md). Every critic seat executes an active 1-to-2 function lens tuned for `<=125`-word single-shot review. Recommended Parent UI tier during `/iterate` orchestration is **Gemini 4 Hydrogen (`Medium` | `High`)** or **Orchestrator (Carbon)** for cross-workspace builds (reserve standalone **Gemini 4 Carbon (`Low` / `Medium`)** for single-session security or apex architectural overhauls so rolling 5-hour/weekly Ultra caps stay protected). Routine `/iterate` loops cap at **2 rounds** (`Round 1 Full Panel` on `Model: "pro"` -> `Round 2 Tapered Diff Verification Pair` on `Model: "flash"`); when the operator explicitly requests $K > 2$ rounds, Rounds $2..K$ continue using the `[ROUND_2_DIFF]` verification pair on `Model: "flash"` (unless `--full` / `full-council` was requested) until supermajority/lead convergence triggers:
 
-| Active Workspace | Round 1 Full Panel (`Model: "pro"`) | Devil's Advocate (`0.5x`) | Round 2 Tapered Diff Pair (`Model: "flash"`, `[ROUND_2_DIFF]`) |
+| Active Workspace | Round 1 Full Panel (`Model: "pro"`) | Devil's Advocate Weight | Round 2 Tapered Diff Pair (`Model: "flash"`, `[ROUND_2_DIFF]`) |
 | :--- | :--- | :--- | :--- |
-| **`claire-architect`** (or outside-of-project meta) | `council-intj`, `council-intp`, `council-entj`, `council-enfj`, `council-istj`, `council-isfp` | `council-entp` | `council-intj` + `council-entp` |
-| **`grant`** (Quantitative Research) | `quant-intp` (Overfitting/Stats), `quant-istj` (Slippage/Drawdown) | `quant-entp` (Regime/Crowding) | `quant-intp` + `quant-entp` |
-| **`chad`** (Biometrics & Physiology) | `bio-istp` (Endocrinology/Recency), `bio-istj` (Recovery/Adherence) | `bio-entp` (Confounding/Bloat) | `bio-istp` + `bio-entp` |
-| **`andy`** (Studio & Songwriting) | `studio-estp` (Pocket/Mouthfeel), `studio-isfp` (Anti-Cliche/Imagery) | `studio-entp` (Hook/Arrangement) | `studio-estp` + `studio-entp` |
-| **`elmer`** (Tabletop & Campaign) | `dm-istj` (Canon/2024 5e RAW), `dm-entj` (Pacing/Player Agency) | `dm-entp` (PC Derailment) | `dm-istj` + `dm-entp` |
-| **`xander`** (Brand, SEO & Growth) | `brand-entj` (Conversion/SEO/Funnel), `brand-isfp` (Voice/Anti-Cringe) | `brand-entp` (Channel/Contamination) | `brand-entj` + `brand-entp` |
+| **`claire-architect`** (or outside-of-project meta) | `council-intj`, `council-intp`, `council-entj`, `council-enfj`, `council-istj`, `council-isfp` | `council-entp` (`1.0x` code/security; `0.5x` open strategy) | `council-intj` + `council-entp` |
+| **`grant`** (Quantitative Research) | `quant-intp` (Overfitting/Stats), `quant-istj` (Slippage/Drawdown) | `quant-entp` (`1.0x` Regime/Crowding) | `quant-intp` + `quant-entp` |
+| **`chad`** (Biometrics & Physiology) | `bio-istp` (Endocrinology/Recency), `bio-istj` (Recovery/Adherence) | `bio-entp` (`1.0x` Confounding/Bloat) | `bio-istp` + `bio-entp` |
+| **`andy`** (Studio & Songwriting) | `studio-estp` (Pocket/Mouthfeel), `studio-isfp` (Anti-Cliche/Imagery) | `studio-entp` (`0.5x` Hook/Arrangement) | `studio-estp` + `studio-entp` |
+| **`elmer`** (Tabletop & Campaign) | `dm-istj` (Canon/2024 5e RAW), `dm-entj` (Pacing/Player Agency) | `dm-entp` (`0.5x` PC Derailment) | `dm-istj` + `dm-entp` |
+| **`xander`** (Brand, SEO & Growth) | `brand-entj` (Conversion/SEO/Funnel), `brand-isfp` (Voice/Anti-Cringe) | `brand-entp` (`0.5x` Channel/Contamination) | `brand-entj` + `brand-entp` |
 
 1. Register any needed critic seats via `define_subagent` (`EnableMCPTools: false`, `EnableWriteTools: false`, `EnableSubagentTools: false`).
 2. Draft an **Anonymized Case Brief (`<150` Words)**:
@@ -102,7 +102,7 @@ Once all critic seats report back:
 1. **Terminate Round Subagents Immediately (`Zero Stragglers`):**
    - Call `manage_subagents(Action="kill_all")` as soon as all Round $N$ critics have reported back so zero idle or hung subagent processes accumulate across rounds.
 2. **Weigh, Check Supermajority Consensus, & Synthesize:**
-   - Weigh primary seats at `1.0x` and the Devil's Advocate dissenter (`*-entp`) at `0.5x` (elevating the Devil's Advocate to `1.0x` whenever it catches a concrete flaw or self-contradiction missed by the primary seats).
+   - Weigh primary seats at `1.0x`. Weigh `council-entp` (on code, hook, and security rounds), `quant-entp`, and `bio-entp` at `1.0x` peer weight; weigh `studio-entp`, `dm-entp`, `brand-entp`, and open strategy `council-entp` runs at `0.5x` (elevating to `1.0x` whenever they catch a concrete mechanical, schema, privacy, or self-contradiction flaw missed by the primary seats).
    - **Supermajority Early-Stop Check:** Count `NO_CHANGES_REQUIRED` verdicts (`--converged-seats <C> --panel-size <P>`) and verifiable correctness, security, test, or anti-slop defects (`--hard-defects <D>`). When `--hard-defects` is `0` and supermajority quorum holds (`>=5/7` on Full Council, `>=2/3` on Domain Panels, or `--primary-lead-converged` on 2-seat `[ROUND_2_DIFF]` pairs, with `--force-rounds` absent), make zero edits to `<artifact_dir>/scratch/iterate_stage/current/`, log any `<=2` subjective dissenting notes as non-blocking remarks in `iterate_plan.md`, record the converged snapshot, mark `iterate_plan.md` as `CONVERGED (Early Stop at Round <N>)`, and **stop immediately**, skipping all remaining requested rounds:
      ```bash
      python3 .agents/skills/iterate/scripts/iterate_stage.py snapshot-round \

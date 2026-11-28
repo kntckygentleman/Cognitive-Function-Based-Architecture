@@ -92,7 +92,7 @@ SHARED_ECOSYSTEM_REL_PATHS = (
 
 MAX_BUNDLE_SHARD_LINES = 760
 MAX_BUNDLE_SHARD_CHARS = 44000
-MAX_BUNDLE_SHARDS = 6
+MAX_BUNDLE_SHARDS = 12
 
 
 def _detect_workspace_anchor(src_path: Path, eco_root: Path) -> tuple[Path | None, str | None]:
@@ -135,7 +135,7 @@ def _sync_shared_ecosystem_files_in_stage(current_dir: Path) -> None:
             if not peer_ws_dir.is_dir():
                 continue
             peer_dst = peer_ws_dir / shared_rel
-            if peer_dst.parent.is_dir() or (peer_ws_dir / ".agents").is_dir():
+            if peer_dst.is_file() or peer_dst.is_symlink():
                 peer_dst.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(canon_src, peer_dst)
 
@@ -899,6 +899,7 @@ def _resolve_apply_destination(
     eco_root = Path(os.path.abspath(ECOSYSTEM_ROOT)).resolve()
     exact_map: dict[str, Path] = {}
     prefix_map: list[tuple[str, Path]] = []
+    ws_roots: dict[str, Path] = {}
     root_source: Path | None = None
     root_ws_rel: str | None = None
 
@@ -906,8 +907,14 @@ def _resolve_apply_destination(
         src_p = Path(os.path.abspath(entry["source_path"]))
         s_rel = str(entry["staged_rel"])
         ws_rel = entry.get("workspace_rel")
+        ws_root_str = entry.get("workspace_root")
+        if ws_root_str:
+            ws_r = Path(os.path.abspath(ws_root_str)).resolve()
+            ws_roots[ws_r.name] = ws_r
         if ws_rel is None:
-            _, ws_rel = _detect_workspace_anchor(src_p, eco_root)
+            ws_r, ws_rel = _detect_workspace_anchor(src_p, eco_root)
+            if ws_r is not None:
+                ws_roots[ws_r.name] = ws_r
         if s_rel == ".":
             root_source = src_p
             root_ws_rel = ws_rel
@@ -924,6 +931,12 @@ def _resolve_apply_destination(
                 return src_p
             if rel.startswith(s_rel + "/"):
                 return src_p / rel[len(s_rel) + 1 :]
+        if "/" in rel:
+            ws_prefix, sub_rel = rel.split("/", 1)
+            if ws_prefix in ws_roots:
+                return ws_roots[ws_prefix] / sub_rel
+            if ws_prefix in ALL_WORKSPACE_NAMES:
+                return eco_root / rel
         if root_source is not None:
             return root_source / rel
 
@@ -1011,7 +1024,7 @@ def _resolve_fanout_destinations(
             if not ws_dir.is_dir():
                 continue
             p = (ws_dir / matched_shared).resolve()
-            if (p.parent.is_dir() or (ws_dir / ".agents").is_dir()) and p not in out:
+            if (p.is_file() or p.is_symlink()) and p not in out:
                 out.append(p)
     return out
 

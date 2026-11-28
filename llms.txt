@@ -11,6 +11,7 @@ If you want a ready-to-run template instead of scraping primitives manually, sta
 
 ## Portable Kernel & Policy Modules (Copy Anywhere)
 - [.agents/scripts/core_hooks.py](.agents/scripts/core_hooks.py): Shared zero-dependency Python kernel (`evaluate_base_pre_tool_use`, `lint_markdown_slop`, `lint_security_payload`, `apply_kortex_defaults`, CaMeL untrusted-input taint gates, `fcntl`/`msvcrt` file locking)
+- [.agents/scripts/fast_read_guard.py](.agents/scripts/fast_read_guard.py): Sub-2ms stdlib `read_file` fast-path isolation guard imported by specialist workspaces before loading manifests or `core_hooks.py`
 - [.agents/scripts/audit_log.py](.agents/scripts/audit_log.py): SHA-256 hash-chained audit log verifier, query CLI, ADR compiler, bitemporal epistemic checker, and Turn-0 token counter
 - [.agents/rules/human-voice.md](.agents/rules/human-voice.md): Literal, anti-slop prose rules enforced deterministically before file writes complete
 - [.agents/rules/state-hydration-example.md](.agents/rules/state-hydration-example.md): Turn-0 L1 cache hydration pattern (`<100` lines and `<8,000` bytes per cache file)

@@ -16,7 +16,7 @@ description: >-
    - `/council rational`: `council-intj`, `council-intp`, `council-entj`, `council-entp` (`0.5x`).
    - `/council human`: `council-enfj`, `council-istj`, `council-isfp`, `council-entp` (`0.5x`).
    - `/council <seat>`: Named seat(s) only (`intj`, `intp`, `entj`, `enfj`, `istj`, `isfp`, `entp`).
-   - Read [personas.md](./references/personas.md) on demand for the selected `SystemPrompt` blocks.
+   - Read [personas.md](./references/personas.md) on demand for the selected `SystemPrompt` blocks (each seat runs a focused 1-to-2 function lens tuned for `<=125`-word single-shot evaluation).
 
 2. **Anonymized Bailiff Brief (`<150` Words, Zero Subagent Kortex Calls):**
    - If Vault facts are needed, Claire runs one `get_source_content` read herself.

@@ -724,6 +724,52 @@ class TestHooksAndInvariants(unittest.TestCase):
                 )
                 self.assertEqual(json.loads(proc_cwd.stdout.strip()), {})
 
+    def test_fast_read_guard_short_circuits_safe_reads_and_blocks_secrets_and_siblings(self) -> None:
+        frg_path = os.path.join(SCRIPTS_DIR, "fast_read_guard.py")
+        self.assertTrue(os.path.isfile(frg_path), msg="Missing .agents/scripts/fast_read_guard.py")
+        frg_spec = importlib.util.spec_from_file_location("fast_read_guard", frg_path)
+        frg = importlib.util.module_from_spec(frg_spec)
+        assert frg_spec and frg_spec.loader
+        frg_spec.loader.exec_module(frg)
+
+        self.assertEqual(
+            frg.ALL_WORKSPACE_NAMES,
+            ("claire-architect", "elmer", "chad", "andy", "grant", "xander"),
+        )
+        self.assertEqual(frg.STANDALONE_WORKSPACE_NAMES, ())
+
+        with tempfile.TemporaryDirectory() as tmp_eco:
+            elmer_ws = os.path.join(tmp_eco, "elmer")
+            chad_ws = os.path.join(tmp_eco, "chad")
+            os.makedirs(os.path.join(elmer_ws, "state"), exist_ok=True)
+            os.makedirs(os.path.join(chad_ws, "state"), exist_ok=True)
+            safe_file = os.path.join(elmer_ws, "state/campaign_summary.md")
+            sibling_file = os.path.join(chad_ws, "state/active_protocol.md")
+            with open(safe_file, "w", encoding="utf-8") as sf:
+                sf.write("# Summary\n")
+            with open(sibling_file, "w", encoding="utf-8") as bf:
+                bf.write("# Sibling\n")
+
+            prev_eco = os.environ.get("CLAIRE_ECOSYSTEM_ROOT")
+            try:
+                os.environ["CLAIRE_ECOSYSTEM_ROOT"] = tmp_eco
+                self.assertIsNone(
+                    frg.check_specialist_fast_read_isolation(safe_file, workspace_root=elmer_ws)
+                )
+                self.assertIsNotNone(
+                    frg.check_specialist_fast_read_isolation(
+                        os.path.join(elmer_ws, ".env"), workspace_root=elmer_ws
+                    )
+                )
+                self.assertIsNotNone(
+                    frg.check_specialist_fast_read_isolation(sibling_file, workspace_root=elmer_ws)
+                )
+            finally:
+                if prev_eco is None:
+                    os.environ.pop("CLAIRE_ECOSYSTEM_ROOT", None)
+                else:
+                    os.environ["CLAIRE_ECOSYSTEM_ROOT"] = prev_eco
+
     def test_zero_config_cli_subcommands_run_cleanly_on_standalone_clone(self) -> None:
         env = dict(os.environ)
         env.pop("CLAIRE_REFERENCE_DATE", None)
